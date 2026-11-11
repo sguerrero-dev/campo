@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <title>Salva Energy · Campo</title>
 <meta name="theme-color" content="#166748">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Salva Campo">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
   :root{--verde:#166748;--verde2:#0F4A34;--fondo:#F3F6F4;--borde:#E1E8E4;--txt:#1F2A24;--suave:#5E6E66}
   *{box-sizing:border-box}
@@ -150,6 +156,8 @@ function estadoUbi(ok, t1, t2, boton){
 }
 function avisoBloqueo(){
   const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if (window.SALVA_IOS) return 'Abre Ajustes › Salva Campo › Ubicación y elige "Mientras se usa la app". Luego vuelve aquí.';
+  if (/SalvaCampo|; wv\)/.test(navigator.userAgent)) return 'Abre Ajustes › Apps › Salva Campo › Permisos › Ubicación › Permitir. Luego toca Reintentar.';
   return ios ? '1) Ajustes › Privacidad y seguridad › Localización: actívala y en "Sitios web de Safari" elige "Al usar la app". 2) En Safari toca el ícono a la izquierda de la dirección › Configuración del sitio web › Ubicación › Permitir. Luego toca Reintentar.'
              : 'El permiso está bloqueado. Toca el candado 🔒 junto a la dirección de arriba › Permisos › Ubicación › Permitir. Luego toca Reintentar.';
 }
