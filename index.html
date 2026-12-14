@@ -71,6 +71,14 @@
   .ubi .t2{font-size:13px;color:var(--suave);margin:6px 0 12px;line-height:1.5}
   .ubi.mal{border-color:#B3261E}
   .ubi.mal .t1{color:#B3261E}
+  .sec{display:flex;align-items:center;gap:8px;margin:18px 4px 10px;font-size:13px;font-weight:800;color:var(--verde2);text-transform:uppercase;letter-spacing:.5px}
+  .sec:first-child{margin-top:4px}
+  .sec .n{background:var(--verde);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}
+  .sec.s-Programado .n{background:#5B2A86}.sec.s-Terminado .n{background:#3C4A43}
+  .card.cerrada{padding:12px 16px}
+  .card.cerrada .tit{font-size:15px}
+  .vermas{display:block;width:100%;background:#fff;border:1px dashed #CBD6D0;color:var(--verde2);border-radius:14px;padding:12px;font-size:14px;font-weight:700;margin-bottom:14px}
+  body.ocupado .btn:not(.gris){opacity:.55;pointer-events:none}
   .ubiok{font-size:12px;color:#0B6A3B;text-align:center;margin:-4px 0 10px;font-weight:600}
 </style>
 </head>
@@ -84,7 +92,7 @@
   <div class="caja">
     <h2>Bienvenido</h2>
     <p>Escribe tu número de cédula para ver tus tareas.</p>
-    <input id="ced" inputmode="numeric" autocomplete="off" placeholder="Número de cédula">
+    <input id="ced" inputmode="numeric" autocomplete="off" placeholder="Número de cédula" enterkeyhint="go" onkeydown="if(event.key==='Enter')entrar()">
     <div style="height:12px"></div>
     <button class="btn prim" id="bEntrar" onclick="entrar()">Entrar</button>
     <div class="err" id="errLogin"></div>
@@ -107,7 +115,7 @@
 <div class="toast" id="toast"></div>
 
 <script>
-let YO = null, TAREAS = [], pendiente = null;
+let YO = null, TAREAS = [], pendiente = null, OCUPADO = false, VER_TERM = false, ARRANCO = false;
 const INTERVALO_GPS = 2 * 60 * 1000;
 const $ = id => document.getElementById(id);
 const esc = s => String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -116,8 +124,10 @@ const API = "https://script.google.com/macros/s/AKfycbw5YU5sxBXReGYxJn6zJcY1cbAq
 async function api(fn, ...args){
   let r;
   try { r = await fetch(API, { method: "POST", credentials: "omit", redirect: "follow", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn, args }) }); }
-  catch(e){ throw new Error("Sin conexión. Revisa tus datos o Wi-Fi."); }
-  const j = await r.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor" }));
+  catch(e){ const x = new Error("Sin conexión. Revisa tus datos o Wi-Fi."); x.red = true; throw x; }
+  if (!r.ok) { const x = new Error("El servidor no responde. Intenta en un momento."); x.red = true; throw x; }
+  const j = await r.json().catch(() => ({ ok: false, error: "Respuesta inválida del servidor", red: true }));
+  if (!j.ok && j.red) { const x = new Error(j.error); x.red = true; throw x; }
   if (!j.ok) throw new Error(j.error || "Error");
   return j.data;
 }
@@ -135,13 +145,13 @@ function ubicacion(){
 }
 
 async function entrar(){
-  const c = $('ced').value.trim(); if(!c) return;
+  const c = $('ced').value.trim(); if(!c || $('bEntrar').disabled) return;
   $('bEntrar').disabled = true; $('errLogin').textContent='';
-  try{ YO = await api('login', c); guardar('cedula', YO.cedula); mostrarApp(); }
+  try{ YO = await api('login', c); guardar('cedula', YO.cedula); guardar('nombre', YO.nombre); mostrarApp(); }
   catch(e){ $('errLogin').textContent = e.message || 'No se pudo entrar'; }
   $('bEntrar').disabled = false;
 }
-function salir(){ guardar('cedula', null); location.reload(); }
+function salir(){ guardar('cedula', null); guardar('nombre', null); location.reload(); }
 
 
 function estadoUbi(ok, t1, t2, boton){
@@ -184,6 +194,7 @@ async function revisarUbicacion(){
 }
 
 async function mostrarApp(){
+  if(ARRANCO) return; ARRANCO = true;
   $('vLogin').style.display='none'; $('vApp').style.display='block';
   $('saludo').style.display='block'; $('salir').style.display='inline-block';
   $('nombre').textContent = YO.nombre;
@@ -194,7 +205,8 @@ async function mostrarApp(){
 }
 
 async function cargar(){
-  try{ TAREAS = await api('misTareas', YO.cedula); pintar(); }catch(e){ toast(e.message||'Sin conexión'); }
+  if(OCUPADO) return;
+  try{ const t = await api('misTareas', YO.cedula); if(OCUPADO) return; TAREAS = t; pintar(); }catch(e){ toast(e.message||'Sin conexión'); }
 }
 
 function dur(desde){
@@ -202,29 +214,50 @@ function dur(desde){
   const s = Math.max(0, Math.floor(ms/1000)), h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
   return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');
 }
-function fmt(f){ if(!f) return ''; const d=new Date(f.replace(' ','T')+'-05:00'); return d.toLocaleString('es-CO',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}); }
+function fecha(f){ if(!f) return null; const d=new Date(String(f).trim().replace(' ','T')+(String(f).length<=16?':00':'')+'-05:00'); return isNaN(d) ? null : d; }
+function fmt(f){ const d=fecha(f); if(!d) return f?esc(f):''; return d.toLocaleString('es-CO',{timeZone:'America/Bogota',day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hour12:false}).replace(',', ' ·'); }
+function horas(min){ min=Math.round(Number(min)||0); const h=Math.floor(min/60), m=min%60; return h ? h+' h '+m+' min' : m+' min'; }
+function grupo(t){ const e=t.Estado||'Asignada'; return e==='En ejecución' ? 'En ejecución' : (e==='Finalizado'||e==='Cancelado') ? 'Terminado' : 'Programado'; }
+function verTerminadas(){ VER_TERM = !VER_TERM; pintar(); }
 
-function pintar(){
-  if(!TAREAS.length){ $('lista').innerHTML='<div class="vacio">No tienes tareas asignadas por ahora.<br>Esta pantalla se actualiza sola.</div>'; return; }
-  $('lista').innerHTML = TAREAS.map(t=>{
+function tarjeta(t){
     const act = t.Estado==='En ejecución', cerrada = t.Estado==='Finalizado'||t.Estado==='Cancelado';
     const bcls = 'b-'+(t.Estado||'Asignada').split(' ')[0];
-    let h = `<div class="card ${act?'activa':''}"><div class="top"><div class="tit">${esc(t.Titulo)}</div><span class="badge ${bcls}">${esc(t.Estado||'Asignada')}</span></div>`;
-    if(t.Descripcion) h += `<div class="desc">${esc(t.Descripcion)}</div>`;
+    let h = `<div class="card ${act?'activa':''} ${cerrada?'cerrada':''}"><div class="top"><div class="tit">${esc(t.Titulo)}</div><span class="badge ${bcls}">${esc(t.Estado||'Asignada')}</span></div>`;
+    if(t.Descripcion && !cerrada) h += `<div class="desc">${esc(t.Descripcion)}</div>`;
     h += `<div class="meta">`;
-    if(t.Direccion) h += `📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.Direccion)}" target="_blank">${esc(t.Direccion)}</a><br>`;
+    if(t.Direccion) h += `📍 <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.Direccion)}" target="_blank" rel="noopener">${esc(t.Direccion)}</a><br>`;
     h += `🕒 Asignada: ${fmt(t.FechaAsignacion)}${t.AsignadoPor?' · por '+esc(t.AsignadoPor):''}`;
-    if(t.FechaProgramada) h += `<br>📅 Programada: ${esc(t.FechaProgramada.replace('T',' '))}`;
-    if(t.MinutosTrabajados && Number(t.MinutosTrabajados)>0) h += `<br>⏱ Tiempo acumulado: ${t.MinutosTrabajados} min`;
+    if(t.FechaProgramada && !cerrada) h += `<br>📅 Programada para: <b>${fmt(t.FechaProgramada)}</b>`;
+    if(t.MinutosTrabajados && Number(t.MinutosTrabajados)>0) h += `<br>⏱ Tiempo trabajado: ${horas(t.MinutosTrabajados)}`;
     h += `</div>`;
     if(act) h += `<div class="reloj"><div><small>En ejecución desde ${fmt(t.InicioRuta)}</small><br><b data-desde="${esc(t.InicioRuta)}">${dur(t.InicioRuta)}</b></div><div style="font-size:26px">🚐</div></div>
-      <div class="acciones">${['Suspendido','Programado','Cancelado','Finalizado'].map(a=>`<button class="btn a-${a}" onclick="pedir('${t.ID}','${a}')">${{Suspendido:'Suspender',Programado:'Programar',Cancelado:'Cancelar',Finalizado:'Finalizar'}[a]}</button>`).join('')}</div>`;
-    else if(!cerrada) h += `<div style="margin-top:12px"><button class="btn prim" onclick="accion('${t.ID}','Iniciar')">▶ ${t.Estado==='Asignada'||!t.Estado?'Iniciar ruta':'Reanudar ruta'}</button></div>`;
+      <div class="acciones">${['Suspendido','Programado','Cancelado','Finalizado'].map(a=>`<button class="btn a-${a}" onclick="pedir('${esc(t.ID)}','${a}')">${{Suspendido:'Suspender',Programado:'Programar',Cancelado:'Cancelar',Finalizado:'Finalizar'}[a]}</button>`).join('')}</div>`;
+    else if(!cerrada) h += `<div style="margin-top:12px"><button class="btn prim" onclick="accion('${esc(t.ID)}','Iniciar')">▶ ${t.Estado==='Asignada'||!t.Estado?'Iniciar ruta':'Reanudar ruta'}</button></div>`;
     if(t.eventos && t.eventos.length){
-      h += `<div class="linea"><div class="h">Línea de tiempo</div>` + t.eventos.map(e=>`<div class="ev"><span class="p"></span><span class="t">${fmt(e.FechaHora)}</span><span><b>${esc(e.Estado)}</b>${e.Comentario?' — '+esc(e.Comentario):''}</span></div>`).join('') + `</div>`;
+      const evs = cerrada ? t.eventos.slice(-1) : t.eventos;
+      h += `<div class="linea"><div class="h">${cerrada?'Cierre':'Línea de tiempo'}</div>` + evs.map(e=>`<div class="ev"><span class="p"></span><span class="t">${fmt(e.FechaHora)}</span><span><b>${esc(e.Estado)}</b>${e.Comentario?' — '+esc(e.Comentario):''}</span></div>`).join('') + `</div>`;
     }
     return h + `</div>`;
-  }).join('');
+}
+function pintar(){
+  if(!TAREAS.length){ $('lista').innerHTML='<div class="vacio">No tienes tareas asignadas por ahora.<br>Esta pantalla se actualiza sola.</div>'; return; }
+  const ts = t => (fecha(t.FechaAsignacion)||new Date(0)).getTime();
+  const prog = t => (fecha(t.FechaProgramada)||fecha(t.FechaAsignacion)||new Date(0)).getTime();
+  const g = {'En ejecución':[], 'Programado':[], 'Terminado':[]};
+  TAREAS.forEach(t => g[grupo(t)].push(t));
+  g['Programado'].sort((a,b)=>prog(a)-prog(b));
+  g['Terminado'].sort((a,b)=>ts(b)-ts(a));
+  let h = '';
+  const sec = (n, ico) => `<div class="sec s-${n.split(' ')[0]}">${ico} ${n} <span class="n">${g[n].length}</span></div>`;
+  if(g['En ejecución'].length) h += sec('En ejecución','🟢') + g['En ejecución'].map(tarjeta).join('');
+  h += sec('Programado','📅') + (g['Programado'].length ? g['Programado'].map(tarjeta).join('') : '<div class="vacio" style="padding:14px 10px">No tienes tareas pendientes.</div>');
+  if(g['Terminado'].length){
+    const n = g['Terminado'].length, vis = VER_TERM ? g['Terminado'].slice(0, 20) : [];
+    h += sec('Terminado','✔') + vis.map(tarjeta).join('') +
+      `<button class="vermas" onclick="verTerminadas()">${VER_TERM ? 'Ocultar terminadas' : 'Ver terminadas ('+n+')'}</button>`;
+  }
+  $('lista').innerHTML = h;
 }
 setInterval(()=>document.querySelectorAll('[data-desde]').forEach(el=>el.textContent=dur(el.dataset.desde)), 1000);
 
@@ -234,25 +267,31 @@ function pedir(id, a){
   $('mProg').style.display = a==='Programado'?'block':'none';
   $('mLbl').textContent = a==='Finalizado' ? 'Comentario (opcional)' : 'Motivo';
   $('mCom').value=''; $('mFecha').value='';
+  { const d=new Date(Date.now()+5*60000); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); $('mFecha').min = d.toISOString().slice(0,16); }
   $('mOk').onclick = ()=>{
     const com = $('mCom').value.trim(), f = $('mFecha').value;
     if(a!=='Finalizado' && !com){ toast('Escribe el motivo'); return; }
     if(a==='Programado' && !f){ toast('Elige la fecha y hora'); return; }
+    if(a==='Programado' && new Date(f) < new Date()){ toast('La fecha ya pasó. Elige una fecha futura.'); return; }
     cerrarModal(); accion(id, a, com, f ? f.replace('T',' ') : '');
   };
   $('modal').classList.add('on');
 }
 function cerrarModal(){ $('modal').classList.remove('on'); }
 
-async function accion(id, a, com, fecha){
-  toast('Verificando ubicación…', 6000);
-  const pos = await ubicacion();
-  if(!pos){ toast('⚠️ Debes tener la ubicación activa para continuar.', 5000); window.scrollTo(0,0); return; }
-  const p = a==='Iniciar' ? pos : null;
+async function accion(id, a, com, fprog){
+  if(OCUPADO) return;
+  OCUPADO = true; document.body.classList.add('ocupado');
   try{
-    TAREAS = await api('cambiarEstado', YO.cedula, id, a, p?p.lat:'', p?p.lon:'', p?p.acc:'', com||'', fecha||'');
+    toast('Verificando ubicación…', 6000);
+    const pos = await ubicacion();
+    if(!pos){ toast('⚠️ Debes tener la ubicación activa para continuar.', 5000); window.scrollTo(0,0); return; }
+    const p = a==='Iniciar' ? pos : null;
+    toast('Guardando…', 15000);
+    TAREAS = await api('cambiarEstado', YO.cedula, id, a, p?p.lat:'', p?p.lon:'', p?p.acc:'', com||'', fprog||'');
     pintar(); toast(a==='Iniciar' ? 'Ruta iniciada ✔' : 'Guardado ✔');
   }catch(e){ toast(e.message||'No se pudo guardar', 5000); }
+  finally{ OCUPADO = false; document.body.classList.remove('ocupado'); }
 }
 
 async function enviarGps(){
@@ -264,7 +303,13 @@ async function enviarGps(){
 
 (async ()=>{
   const c = leer('cedula');
-  if(c){ try{ YO = await api('login', c); mostrarApp(); return; }catch(e){ guardar('cedula', null); } }
+  if(c){
+    try{ YO = await api('login', c); guardar('nombre', YO.nombre); mostrarApp(); return; }
+    catch(e){
+      if(e.red){ YO = { cedula: c, nombre: leer('nombre') || '' }; mostrarApp(); toast('Sin conexión. Se actualizará cuando vuelva la señal.', 5000); return; }
+      guardar('cedula', null); guardar('nombre', null);
+    }
+  }
 })();
 </script>
 </body>
